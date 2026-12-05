@@ -166,9 +166,14 @@ t() {
 __dotfiles_wezterm_set_user_var() {
   # Emit when we can see WezTerm directly, or when inside tmux: tmux overrides
   # TERM_PROGRAM=tmux and strips WEZTERM_PANE over SSH, so the only reliable
-  # signal from a remote tmux pane is $TMUX. The passthrough form below reaches
-  # the outer WezTerm and is a no-op in terminals that don't grok OSC 1337.
-  [ "${TERM_PROGRAM:-}" = "WezTerm" ] || [ -n "${WEZTERM_PANE:-}" ] || [ -n "${TMUX:-}" ] || return 0
+  # signal from a remote tmux pane is $TMUX. Plain (non-tmux) panes see neither:
+  # WSL doesn't inherit WezTerm's env and SSH doesn't forward it, so also emit in
+  # WSL and SSH sessions, else a bare `ssh spark` pane keeps the "laptop" badge.
+  # The passthrough form below reaches the outer WezTerm and is a no-op in
+  # terminals that don't grok OSC 1337.
+  [ "${TERM_PROGRAM:-}" = "WezTerm" ] || [ -n "${WEZTERM_PANE:-}" ] || [ -n "${TMUX:-}" ] \
+    || [ -n "${WSL_DISTRO_NAME:-}" ] || [ -n "${SSH_CONNECTION:-}" ] || return 0
+  [ -t 1 ] || return 0
   dotfiles_have_linux base64 || return 0
 
   local name="$1"
