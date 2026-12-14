@@ -20,6 +20,11 @@ set -uo pipefail
 export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$HOME/bin:$PATH"
 # Ubuntu cron also leaves USER unset; scripts under `set -u` reference it.
 export USER="${USER:-$(id -un)}"
+# ...and XDG_RUNTIME_DIR, without which `systemctl --user` in run_after_* hooks
+# cannot reach the user manager and every enable silently no-ops.
+if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "/run/user/$(id -u)" ]; then
+  export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+fi
 
 log="$HOME/.cache/chezmoi-update.log"
 status="$HOME/.cache/chezmoi-sync.status"
