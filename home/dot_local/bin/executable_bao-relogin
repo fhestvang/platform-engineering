@@ -1,25 +1,78 @@
 #!/usr/bin/env bash
-# Refresh ~/.vault-token via OpenBao AppRole login, using the role_id/secret_id
-# in ~/.config/bao/approle. Run this when the fleet's read-only token has expired
-# (the role issues a 30-day periodic token; `bao token renew` extends a still-
-# valid one, this re-logins a dead one). Standard AppRole consumer flow — this
-# script holds no secrets itself.
+# bao-relogin: keep ~/.vault-token valid.
+#
+# Renews the token while it is alive (periodic tokens reset to their period, so
+# no new token is minted on every run). Only when the token is dead (or with
+# --force) does it log in again, from the first credential source present:
+#   ~/.config/bao/approle  (VAULT_ROLE_ID / VAULT_SECRET_ID)            fleet hosts
+#   ~/.local/share/openbao-user/bootstrap/operator-$USER.password        userpass operator
+# This script holds no secrets; secrets never go on argv or stdout.
+#
+# Exit: 0 ok | 1 dead token and no usable credential / login failed
+#       2 Bao unreachable | 3 token TTL below warning threshold (default 7 days)
+#
+# History: Spark's token died 2026-10 while the node was off the tailnet; the old
+# weekly unit only ran `bao token renew`, so it failed silently forever after.
 set -euo pipefail
+unset VAULT_TOKEN BAO_TOKEN
 
 : "${BAO_ADDR:=https://bao.olm-hops.ts.net}"
-export BAO_ADDR
+export BAO_ADDR VAULT_ADDR="$BAO_ADDR"
+export PATH="$HOME/.local/bin:$HOME/.local/openbao/current/bin:$PATH"
 
-creds="$HOME/.config/bao/approle"
-if [ ! -r "$creds" ]; then
-  echo "bao-relogin: no $creds (AppRole creds not provisioned on this host)" >&2
-  exit 1
+TOKEN_FILE="$HOME/.vault-token"
+WARN_SECS="${BAO_TOKEN_WARN_SECS:-604800}"
+approle="$HOME/.config/bao/approle"
+up_user="${BAO_USERPASS_USER:-$USER}"
+up_pw="$HOME/.local/share/openbao-user/bootstrap/operator-${up_user}.password"
+
+log() { echo "bao-relogin: $*" >&2; }
+
+command -v bao >/dev/null 2>&1 || { log "bao CLI not on PATH"; exit 1; }
+
+if ! curl -fsS -o /dev/null --max-time 10 "$BAO_ADDR/v1/sys/health"; then
+  log "UNREACHABLE $BAO_ADDR (tailnet/DNS?)"
+  exit 2
 fi
-# shellcheck disable=SC1090
-. "$creds"
 
-token="$(bao write -field=token auth/approle/login \
-  role_id="$VAULT_ROLE_ID" secret_id="$VAULT_SECRET_ID")"
+ttl() { bao token lookup -format=json 2>/dev/null | jq -r '.data.ttl // empty' 2>/dev/null || true; }
 
-umask 077
-printf '%s' "$token" > "$HOME/.vault-token"
-echo "bao-relogin: refreshed ~/.vault-token"
+write_token() {  # atomic, mode 600
+  local tmp
+  tmp="$(umask 077; mktemp "$TOKEN_FILE.XXXXXX")"
+  printf '%s' "$1" >"$tmp"
+  mv -f "$tmp" "$TOKEN_FILE"
+}
+
+cur="$(ttl)"
+if [ -n "$cur" ] && [ "${1:-}" != "--force" ]; then
+  bao token renew >/dev/null 2>&1 || log "renew failed (non-renewable or at max TTL); ttl=${cur}s"
+else
+  log "token invalid or --force; logging in again"
+  tok=""
+  if [ -r "$approle" ]; then
+    # shellcheck disable=SC1090
+    . "$approle"
+    tok="$(printf '%s' "$VAULT_SECRET_ID" \
+      | bao write -field=token auth/approle/login role_id="$VAULT_ROLE_ID" secret_id=-)" || true
+  elif [ -r "$up_pw" ]; then
+    tok="$(tr -d '\n' <"$up_pw" \
+      | bao write -field=token "auth/userpass/login/${up_user}" password=-)" || true
+  else
+    log "dead token and no credential ($approle or $up_pw); run: bao login -method=userpass username=${up_user}"
+    exit 1
+  fi
+  if [ -z "$tok" ]; then
+    log "login FAILED"
+    exit 1
+  fi
+  write_token "$tok"
+  unset tok
+fi
+
+cur="$(ttl)"
+if [ "${cur:-0}" -lt "$WARN_SECS" ]; then
+  log "CRITICAL ttl=${cur:-0}s < ${WARN_SECS}s"
+  exit 3
+fi
+log "ok ttl=$((cur / 86400))d"

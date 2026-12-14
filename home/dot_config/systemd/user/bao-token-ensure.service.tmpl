@@ -1,0 +1,14 @@
+[Unit]
+Description=Keep ~/.vault-token valid (renew, or log in again if expired)
+After=network-online.target
+Wants=network-online.target
+{{- if eq .role "spark" }}
+OnFailure=home-automation-notify@%n.service
+{{- end }}
+
+[Service]
+Type=oneshot
+Environment=BAO_ADDR=https://bao.olm-hops.ts.net
+ExecStart=%h/.local/bin/bao-relogin
+StandardOutput=journal
+StandardError=journal

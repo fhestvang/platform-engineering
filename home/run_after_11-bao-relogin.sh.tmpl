@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
-# Refresh the fleet read-only Bao token as soon as the bao CLI exists.
+# Keep the Bao token alive as soon as the bao CLI exists.
 #
 # Bootstrap order matters on new toolkit-enabled hosts:
 #   run_after_10 installs bao
-#   this hook turns ~/.config/bao/approle into ~/.vault-token
+#   this hook turns AppRole/userpass material (or an existing token) into a
+#   live ~/.vault-token, and enables the bao-token-ensure timer
 #   run_after_20 can then read the GitHub token from Bao and clone fhh-toolkit
 set -euo pipefail
 
 export PATH="$HOME/.local/bin:$PATH"
 export BAO_ADDR="${BAO_ADDR:-https://bao.olm-hops.ts.net}"
 
-if [ ! -r "$HOME/.config/bao/approle" ]; then
-  echo "bao-relogin: no AppRole material on this host, skipping"
+if [ ! -r "$HOME/.config/bao/approle" ] \
+  && [ ! -r "$HOME/.local/share/openbao-user/bootstrap/operator-$USER.password" ] \
+  && [ ! -s "$HOME/.vault-token" ]; then
+  echo "bao-relogin: no AppRole, userpass or token material on this host, skipping"
   exit 0
 fi
 
@@ -21,7 +24,12 @@ if ! command -v bao >/dev/null 2>&1; then
 fi
 
 if command -v bao-relogin >/dev/null 2>&1; then
-  bao-relogin || echo "bao-relogin: refresh failed (continuing)"
+  bao-relogin || echo "bao-relogin: refresh failed (continuing; see journalctl --user -u bao-token-ensure)"
 else
   echo "bao-relogin: helper not on PATH yet, skipping"
+fi
+
+if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+  systemctl --user daemon-reload 2>/dev/null || true
+  systemctl --user enable --now bao-token-ensure.timer 2>/dev/null || true
 fi
