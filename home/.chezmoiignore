@@ -18,4 +18,5 @@
 .config/systemd/user/vllm-coder-30b.service
 .config/systemd/user/headroom-proxy.service
 .config/systemd/user/github-actions-runner-fos.service
+.config/systemd/user/tailscale-serve-litellm.service
 {{ end }}

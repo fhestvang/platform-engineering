@@ -8,7 +8,7 @@
 # vLLM / headroom. (vllm-122b-nvfp4 stays on-demand; vllm@ is a template unit.)
 # {{ .hostname }}
 systemctl --user daemon-reload 2>/dev/null || true
-for u in headroom-proxy.service github-actions-runner-fos.service vllm-coder-30b.service; do
+for u in headroom-proxy.service github-actions-runner-fos.service vllm-coder-30b.service tailscale-serve-litellm.service; do
   systemctl --user enable "$u" 2>/dev/null || true
 done
 {{- else -}}

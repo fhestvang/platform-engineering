@@ -18,6 +18,8 @@ set -uo pipefail
 # script self-heals regardless of how cron is configured, and so downstream
 # chezmoi scripts can find mise and its shims.
 export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$HOME/bin:$PATH"
+# Ubuntu cron also leaves USER unset; scripts under `set -u` reference it.
+export USER="${USER:-$(id -un)}"
 
 log="$HOME/.cache/chezmoi-update.log"
 status="$HOME/.cache/chezmoi-sync.status"

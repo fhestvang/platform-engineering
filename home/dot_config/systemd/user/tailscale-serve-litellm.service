@@ -1,0 +1,18 @@
+[Unit]
+Description=Expose Spark LiteLLM on the tailnet at https://<node>:8444 (pi/agents on other hosts)
+Documentation=https://github.com/fhestvang/platform-engineering
+# Node-level serve config lives only in tailscaled state; a node rename or a
+# `tailscale serve reset` (fos spark-serve.sh / serve-rekey.sh) silently drops it.
+# Re-assert it on every boot and converge. Idempotent; fhestvang is the
+# tailscale operator, so no root needed. Never use `serve reset` here: it also
+# wipes the svc:* VIP services.
+After=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/tailscale serve --bg --https=8444 http://127.0.0.1:4000
+StandardOutput=null
+
+[Install]
+WantedBy=default.target

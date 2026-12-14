@@ -7,6 +7,8 @@
 #   live ~/.vault-token, and enables the bao-token-ensure timer
 #   run_after_20 can then read the GitHub token from Bao and clone fhh-toolkit
 set -euo pipefail
+# cron (Ubuntu) sets HOME/LOGNAME/SHELL but not USER.
+: "${USER:=$(id -un)}"; export USER
 
 export PATH="$HOME/.local/bin:$PATH"
 export BAO_ADDR="${BAO_ADDR:-https://bao.olm-hops.ts.net}"

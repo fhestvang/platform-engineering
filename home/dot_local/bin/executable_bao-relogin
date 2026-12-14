@@ -23,15 +23,15 @@ export PATH="$HOME/.local/bin:$HOME/.local/openbao/current/bin:$PATH"
 TOKEN_FILE="$HOME/.vault-token"
 WARN_SECS="${BAO_TOKEN_WARN_SECS:-604800}"
 approle="$HOME/.config/bao/approle"
-up_user="${BAO_USERPASS_USER:-$USER}"
+up_user="${BAO_USERPASS_USER:-${USER:-$(id -un)}}"
 up_pw="$HOME/.local/share/openbao-user/bootstrap/operator-${up_user}.password"
 
 log() { echo "bao-relogin: $*" >&2; }
 
 command -v bao >/dev/null 2>&1 || { log "bao CLI not on PATH"; exit 1; }
 
-if ! curl -fsS -o /dev/null --max-time 10 "$BAO_ADDR/v1/sys/health"; then
-  log "UNREACHABLE $BAO_ADDR (tailnet/DNS?)"
+if ! curl -fsS -o /dev/null --max-time 10 "$BAO_ADDR/v1/sys/health?standbyok=true&perfstandbyok=true"; then
+  log "UNREACHABLE or SEALED $BAO_ADDR (tailnet/DNS/seal?)"
   exit 2
 fi
 
@@ -71,7 +71,8 @@ else
 fi
 
 cur="$(ttl)"
-if [ "${cur:-0}" -lt "$WARN_SECS" ]; then
+# ttl 0 = non-expiring (e.g. root); only warn on a real countdown.
+if [ -z "$cur" ] || { [ "$cur" -ne 0 ] && [ "$cur" -lt "$WARN_SECS" ]; }; then
   log "CRITICAL ttl=${cur:-0}s < ${WARN_SECS}s"
   exit 3
 fi

@@ -43,7 +43,9 @@ if [ ! -d "$toolkit/.git" ]; then
 fi
 [ -d "$toolkit" ] || { echo "toolkit-sync: fhh-toolkit not present, skipping"; exit 0; }
 git_with_bao_github -C "$toolkit" pull --ff-only || true
-for s in runtimes/codex/sync-config.sh runtimes/claude/sync-config.sh; do
+# pi too: run_after_10 syncs it before this pull, so without this a toolkit
+# change only reaches pi one converge late.
+for s in runtimes/codex/sync-config.sh runtimes/claude/sync-config.sh runtimes/pi/sync-config.sh; do
   [ -x "$toolkit/$s" ] && "$toolkit/$s" || true
 done
 {{- else -}}
