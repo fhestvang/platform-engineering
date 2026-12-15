@@ -1,0 +1,29 @@
+[Unit]
+Description=Spark vLLM OpenAI API (Qwen4-35B-A3B-FP8, default since 2026-12-15)
+Documentation=https://recipes.vllm.ai/Qwen/Qwen4-35B-A3B
+After=network-online.target
+Wants=network-online.target
+# Both bind :8000. Start the coder fallback with
+#   systemctl --user start vllm-coder-30b   (stops this unit)
+Conflicts=vllm-coder-30b.service vllm-122b-nvfp4.service
+StartLimitIntervalSec=20min
+StartLimitBurst=3
+
+[Service]
+Type=simple
+# Env passed as an argument so run-vllm.sh sources it with bash (keeps the JSON
+# in VLLM_EXTRA_ARGS intact); needs the ~/vllm-nightly venv (Qwen4 support
+# landed after vLLM 0.35.0).
+ExecStart=%h/github/fos/platform/models/vllm-runtime/run-vllm.sh %h/.config/vllm/qwen4-35b-a3b-fp8.env
+ExecReload=/bin/kill -HUP $MAINPID
+KillSignal=SIGINT
+Restart=on-failure
+RestartSec=20s
+# ~4 min cold start on Spark (weights + MTP + CUDA graphs).
+TimeoutStartSec=15min
+TimeoutStopSec=2min
+LimitNOFILE=65536
+WorkingDirectory=%h/github/fos
+
+[Install]
+WantedBy=default.target

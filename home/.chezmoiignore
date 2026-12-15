@@ -19,4 +19,6 @@
 .config/systemd/user/headroom-proxy.service
 .config/systemd/user/github-actions-runner-fos.service
 .config/systemd/user/tailscale-serve-litellm.service
+.config/systemd/user/vllm-qwen4-35b.service
+.config/vllm/qwen4-35b-a3b-fp8.env
 {{ end }}
