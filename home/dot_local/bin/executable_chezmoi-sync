@@ -30,13 +30,35 @@ log="$HOME/.cache/chezmoi-update.log"
 status="$HOME/.cache/chezmoi-sync.status"
 mkdir -p "$HOME/.cache"
 
+# Cap the log: rotate to .1 past 2 MB (it grew to 8 MB unbounded).
+if [ -f "$log" ] && [ "$(stat -c %s "$log" 2>/dev/null || echo 0)" -gt 2097152 ]; then
+  mv -f "$log" "$log.1"
+fi
+
 {
   echo "=== chezmoi-sync $(date -Is) on $(hostname) ==="
   chezmoi update --init --force
 } >>"$log" 2>&1
 rc=$?
 
-if [ "$rc" -eq 0 ]; then
+# Drift check. `chezmoi update` pulls with --autostash, so uncommitted edits in
+# the source repo are stashed, pulled over, and re-applied every hour: they
+# silently override the fleet forever (2026-12: the laptop floated claude to
+# "latest" and exported ANTHROPIC_MODEL this way). Unpushed local commits are
+# the same problem. Report it instead of claiming "ok".
+drift=""
+src="$(chezmoi source-path 2>/dev/null || true)"
+if [ -n "$src" ] && root="$(git -C "$src" rev-parse --show-toplevel 2>/dev/null)"; then
+  dirty="$(git -C "$root" status --porcelain --untracked-files=no 2>/dev/null | awk '{print $2}' | paste -sd, -)"
+  ahead="$(git -C "$root" rev-list --count '@{upstream}..HEAD' 2>/dev/null || echo 0)"
+  [ -n "$dirty" ] && drift="uncommitted:$dirty"
+  [ "${ahead:-0}" -gt 0 ] && drift="${drift:+$drift }unpushed:$ahead"
+fi
+
+if [ "$rc" -eq 0 ] && [ -n "$drift" ]; then
+  printf 'drift %s %s\n' "$(date -Is)" "$drift" >"$status"
+  echo "chezmoi-sync DRIFT on $(hostname): $drift (source repo: $root)" >>"$log"
+elif [ "$rc" -eq 0 ]; then
   printf 'ok %s\n' "$(date -Is)" >"$status"
 else
   msg="chezmoi-sync FAILED (rc=$rc) on $(hostname) -- see $log"

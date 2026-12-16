@@ -600,3 +600,21 @@ if dotfiles_have_linux starship && [ "${TERM:-dumb}" != "dumb" ]; then
     fi
   fi
 fi
+
+# Fleet sync health: say so when the hourly chezmoi-sync failed, found local
+# drift in the source repo, or stopped running. Before this, failures only went
+# to a log + notify-send (useless on headless hosts) and went unseen for days.
+# Silent when healthy; once per shell; interactive shells only.
+dotfiles_sync_health() {
+  local st="$HOME/.cache/chezmoi-sync.status" line age
+  [ -x "$HOME/.local/bin/chezmoi-sync" ] && [ -r "$st" ] || return 0
+  line="$(head -n1 "$st" 2>/dev/null)"
+  age=$(( $(date +%s) - $(stat -c %Y "$st" 2>/dev/null || date +%s) ))
+  case "$line" in
+    ok\ *) [ "$age" -gt 10800 ] && printf '\033[33m⚠ chezmoi-sync has not run for %sh (cron down?)\033[0m\n' "$((age / 3600))" ;;
+    drift\ *) printf '\033[33m⚠ chezmoi source has local changes that override the fleet: %s\n  commit+push or discard them in %s\033[0m\n' "${line#drift * }" "$(chezmoi source-path 2>/dev/null | xargs dirname 2>/dev/null)" ;;
+    *) printf '\033[31m✗ chezmoi-sync failing: %s — see ~/.cache/chezmoi-update.log\033[0m\n' "$line" ;;
+  esac
+  return 0
+}
+case $- in *i*) dotfiles_sync_health ;; esac

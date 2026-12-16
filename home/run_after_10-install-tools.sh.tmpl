@@ -4,8 +4,8 @@
 # This reuses the proven install.sh rather than re-porting its logic; chezmoi
 # owns orchestration + per-machine data + secrets, install.sh owns the content.
 #
-# run_ (always): runs on every `chezmoi update`, so a dotfiles edit converges
-# within the hourly cron tick. install.sh itself is idempotent.
+# run_ (always) so a dotfiles edit converges within the hourly cron tick, but
+# the installer itself only runs when the dotfiles commit changed (or daily).
 #   {{ .role }}
 set -euo pipefail
 
@@ -15,4 +15,15 @@ if [ ! -d "$repo/.git" ]; then
   git clone https://github.com/fhestvang/dotfiles.git "$repo"
 fi
 GIT_TERMINAL_PROMPT=0 git -C "$repo" pull --ff-only || true
+
+# Only re-run the installer when its input changed (dotfiles commit) or once a
+# day as a self-heal. Running it hourly regardless filled the sync log with
+# "Already installed" noise (8 MB) and slowed every converge.
+stamp="$HOME/.cache/dotfiles-install.stamp"
+want="$(git -C "$repo" rev-parse HEAD 2>/dev/null) $(date +%F)"
+if [ "${DOTFILES_FORCE_INSTALL:-}" != 1 ] && [ -f "$stamp" ] && [ "$(cat "$stamp")" = "$want" ]; then
+  echo "install-tools: dotfiles unchanged since last install today; skipped"
+  exit 0
+fi
 "$repo/install.sh" --install-packages --auto-zsh
+mkdir -p "$(dirname "$stamp")" && printf '%s\n' "$want" >"$stamp"
